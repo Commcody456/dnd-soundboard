@@ -7,6 +7,7 @@
   const AMBIENCE_FADE_MS = 1000;
   const STOP_FADE_MS = 800;       // "Stop all" / Esc
   const MUSIC_FADE_OUT_MS = 10000; // "🌙 Fade out" button
+  const LOOP_XFADE_MS = 4000;     // looping tracks: end fades out while the start fades back in
 
   const $ = (sel) => document.querySelector(sel);
   const cfg = window.SOUNDBOARD_CONFIG || {};
@@ -47,6 +48,7 @@
   $("#master-volume").value = masterVolume;
   wireUi();
   requestAnimationFrame(tick);
+  setInterval(checkLoops, 200); // timer rather than animation frame so it keeps running in background tabs
 
   // ---------- views ----------
   function show(name) {
@@ -148,19 +150,41 @@
       }
     }
 
-    const audio = new Audio(url);
-    audio.loop = !isSfx(s) && !!s.loop;
-    const inst = { sound: s, audio, fade: 1, stopping: false, longFade: false, timer: null };
-    instances.add(inst);
-    audio.addEventListener("ended", () => { if (!audio.loop) removeInstance(inst); });
+    startInstance(s, url, isSfx(s) ? 0 : s.category === "music" ? MUSIC_FADE_MS : AMBIENCE_FADE_MS);
+  }
 
-    if (!isSfx(s)) {
-      inst.fade = 0;
-      fadeTo(inst, 1, s.category === "music" ? MUSIC_FADE_MS : AMBIENCE_FADE_MS);
-    }
+  function startInstance(s, url, fadeInMs) {
+    // audio.loop stays off: looping is done by crossfading into a fresh copy (see checkLoops)
+    const audio = new Audio(url);
+    const inst = { sound: s, url, audio, fade: 1, stopping: false, longFade: false, handedOff: false, timer: null };
+    instances.add(inst);
+    audio.addEventListener("ended", () => {
+      // Safety net: if the crossfade was missed (e.g. very short track), restart straight away
+      if (!inst.stopping && !inst.handedOff && !isSfx(s) && s.loop) loopNext(inst, 0);
+      else removeInstance(inst);
+    });
+    if (fadeInMs > 0) { inst.fade = 0; fadeTo(inst, 1, fadeInMs); }
     applyVolume(inst);
-    try { await audio.play(); }
-    catch (e) { removeInstance(inst); status("Playback blocked: " + e.message); }
+    audio.play().catch((e) => { removeInstance(inst); status("Playback blocked: " + e.message); });
+    return inst;
+  }
+
+  // Looping tracks: shortly before the end, start the track again from the top and
+  // crossfade the two copies so the loop is seamless.
+  function checkLoops() {
+    for (const i of [...instances]) {
+      if (i.stopping || i.handedOff || isSfx(i.sound) || !i.sound.loop) continue;
+      const d = i.audio.duration;
+      if (!d || !isFinite(d) || i.audio.paused) continue;
+      const xf = Math.min(LOOP_XFADE_MS / 1000, d / 3); // short tracks get a shorter overlap
+      if (d - i.audio.currentTime <= xf) loopNext(i, xf * 1000);
+    }
+  }
+
+  function loopNext(inst, ms) {
+    inst.handedOff = true;
+    stopInstance(inst, ms);                // old copy fades out as it reaches its end
+    startInstance(inst.sound, inst.url, ms); // new copy fades in from the beginning
   }
 
   function fadeTo(inst, target, ms, done) {
@@ -236,7 +260,7 @@
     for (const i of instances) {
       const d = i.audio.duration;
       const p = d && isFinite(d) ? i.audio.currentTime / d : 0;
-      byId.set(i.sound.id, Math.max(byId.get(i.sound.id) || 0, p));
+      if (!byId.has(i.sound.id) || !i.stopping) byId.set(i.sound.id, p);
       if (i.longFade) musicFading = true;
     }
     for (const b of document.querySelectorAll(".sound")) {
@@ -336,7 +360,7 @@
     const { error } = await db.from("sounds").update(patch).eq("id", s.id);
     if (error) { alert("Save failed: " + error.message); return; }
     Object.assign(s, patch);
-    for (const i of playingOf(s.id)) { i.audio.loop = !isSfx(s) && s.loop; applyVolume(i); }
+    for (const i of playingOf(s.id)) applyVolume(i);
     sounds.sort((a, b) => a.grp.localeCompare(b.grp) || a.sort_order - b.sort_order || a.name.localeCompare(b.name));
     $("#edit-dialog").close();
     render();

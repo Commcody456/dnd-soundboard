@@ -4,7 +4,7 @@ A simple web soundboard for tabletop sessions. You upload MP3s once, and they're
 
 ## Features
 - **🎵 Music panel**
-  - **Music**: only one track plays at a time. Starting another crossfades into it, and clicking a playing track fades it out. Music loops by default.
+  - **Music**: only one track plays at a time. Starting another crossfades into it, and clicking a playing track fades it out. Music loops by default, and loops are seamless: the last 4 seconds fade out while the start fades back in.
   - **🌙 Fade out**: slowly fades out everything in the Music panel over 10 seconds.
   - **Ambience** (optional type, set in Edit mode): layers on top of music, e.g. rain + campfire. Click to toggle it on and off.
 - **💥 Sound Effects panel**: one-shot sounds. Repeated clicks overlap, and they never loop.
