@@ -24,6 +24,15 @@
   const pending = new Map();   // storage_path -> Promise<url>
   const instances = new Set(); // currently playing {sound, audio, fade, stopping, longFade}
 
+  // Random sound effects: one shared rotation, one sound every randMin–randMax minutes
+  const randomPool = new Set(); // sound ids
+  let randomPick = false;       // "🎲 Random" mode: clicking an effect adds/removes it
+  let randomPaused = false;
+  let nextRandomAt = null;
+  let lastRandomId = null;
+  let randMin = loadNumber("randMin", 2);
+  let randMax = loadNumber("randMax", 5);
+
   const isSfx = (s) => s.category === "sfx";
   const panelOf = (s) => (isSfx(s) ? "sfx" : "music"); // music + ambience live in the Music panel
 
@@ -42,13 +51,13 @@
     authResolved = true;
     user = next;
     if (user) enterBoard();
-    else { stopAll(0); sounds = []; show("login"); }
+    else { stopAll(0); sounds = []; randomPool.clear(); nextRandomAt = null; show("login"); }
   });
 
   $("#master-volume").value = masterVolume;
   wireUi();
   requestAnimationFrame(tick);
-  setInterval(checkLoops, 200); // timer rather than animation frame so it keeps running in background tabs
+  setInterval(() => { checkLoops(); checkRandom(); }, 200); // timers keep running in background tabs
 
   // ---------- views ----------
   function show(name) {
@@ -117,12 +126,17 @@
     b.dataset.id = s.id;
     b.style.setProperty("--c", s.color);
     const icon = { music: "🎵", ambience: "🌲", sfx: "💥" }[s.category] || "";
-    const loopIcon = !isSfx(s) && s.loop ? " 🔁" : "";
+    const loopIcon = !isSfx(s) && s.loop ? " 🔁" : randomPool.has(s.id) ? " 🎲" : "";
+    if (randomPool.has(s.id)) b.classList.add("random");
     b.innerHTML = `<span class="name"></span><span class="meta"><span>${icon}${loopIcon}</span><span class="key"></span></span>`;
     b.querySelector(".name").textContent = s.name;
     const key = b.querySelector(".key");
     if (s.hotkey) key.textContent = s.hotkey.toUpperCase(); else key.remove();
-    b.addEventListener("click", () => (editing ? openEditor(s.id) : trigger(s.id)));
+    b.addEventListener("click", () => {
+      if (editing) openEditor(s.id);
+      else if (randomPick && isSfx(s)) toggleRandom(s.id);
+      else trigger(s.id);
+    });
     return b;
   }
 
@@ -224,6 +238,67 @@
       i.longFade = true;
       stopInstance(i, MUSIC_FADE_OUT_MS);
     }
+  }
+
+  // ---------- random sound effects ----------
+  function toggleRandom(id) {
+    if (randomPool.has(id)) randomPool.delete(id); else randomPool.add(id);
+    if (!randomPool.size) nextRandomAt = null;
+    else if (!nextRandomAt) scheduleRandom();
+    render();
+    updateRandomUi();
+  }
+
+  function scheduleRandom() {
+    const lo = Math.min(randMin, randMax), hi = Math.max(randMin, randMax);
+    nextRandomAt = randomPool.size && !randomPaused
+      ? Date.now() + (lo + Math.random() * (hi - lo)) * 60000
+      : null;
+  }
+
+  function checkRandom() {
+    if (nextRandomAt && Date.now() >= nextRandomAt) {
+      const ids = [...randomPool].filter((id) => sounds.some((s) => s.id === id));
+      const choices = ids.length > 1 ? ids.filter((id) => id !== lastRandomId) : ids;
+      const id = choices[Math.floor(Math.random() * choices.length)];
+      if (id) { lastRandomId = id; trigger(id); }
+      scheduleRandom();
+    }
+    updateRandomUi();
+  }
+
+  let lastRandomText = "";
+  function updateRandomUi() {
+    $("#random-bar").hidden = !randomPick && !randomPool.size;
+    $("#random-hint").hidden = !randomPick;
+    let text = "";
+    if (randomPool.size) {
+      const n = `${randomPool.size} sound${randomPool.size > 1 ? "s" : ""}`;
+      if (randomPaused) text = `🎲 ${n} · paused`;
+      else if (nextRandomAt) {
+        const secs = Math.max(0, Math.ceil((nextRandomAt - Date.now()) / 1000));
+        text = `🎲 ${n} · next in ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+      }
+    } else if (randomPick) text = "No sounds chosen yet";
+    if (text !== lastRandomText) { $("#random-status").textContent = text; lastRandomText = text; }
+    $("#random-pause").hidden = $("#random-clear").hidden = !randomPool.size;
+    $("#random-pause").textContent = randomPaused ? "▶ Resume" : "⏸ Pause";
+  }
+
+  function setRandomPick(on) {
+    randomPick = on;
+    document.body.classList.toggle("random-pick", on);
+    $("#random-mode").classList.toggle("active", on);
+    if (on && editing) setEditing(false);
+    updateRandomUi();
+  }
+
+  function setEditing(on) {
+    editing = on;
+    document.body.classList.toggle("editing", on);
+    $("#toggle-edit").classList.toggle("active", on);
+    $("#edit-hint").hidden = !on;
+    if (on && randomPick) setRandomPick(false);
   }
 
   function applyVolume(inst) {
@@ -374,6 +449,7 @@
     if (error) { alert("Delete failed: " + error.message); return; }
     await db.storage.from(BUCKET).remove([s.storage_path]);
     sounds = sounds.filter((x) => x.id !== s.id);
+    if (randomPool.has(s.id)) toggleRandom(s.id);
     $("#edit-dialog").close();
     render();
   }
@@ -400,12 +476,34 @@
       instances.forEach(applyVolume);
     });
 
-    $("#toggle-edit").addEventListener("click", () => {
-      editing = !editing;
-      document.body.classList.toggle("editing", editing);
-      $("#toggle-edit").classList.toggle("active", editing);
-      $("#edit-hint").hidden = !editing;
+    $("#toggle-edit").addEventListener("click", () => setEditing(!editing));
+
+    $("#random-mode").addEventListener("click", () => setRandomPick(!randomPick));
+    $("#random-pause").addEventListener("click", () => {
+      randomPaused = !randomPaused;
+      scheduleRandom();
+      updateRandomUi();
     });
+    $("#random-clear").addEventListener("click", () => {
+      randomPool.clear();
+      nextRandomAt = null;
+      render();
+      updateRandomUi();
+    });
+    $("#rand-min").value = randMin;
+    $("#rand-max").value = randMax;
+    for (const id of ["#rand-min", "#rand-max"]) {
+      $(id).addEventListener("change", () => {
+        randMin = Math.max(0.5, Number($("#rand-min").value) || 2);
+        randMax = Math.max(0.5, Number($("#rand-max").value) || 5);
+        if (randMax < randMin) randMax = randMin;
+        $("#rand-min").value = randMin;
+        $("#rand-max").value = randMax;
+        saveNumber("randMin", randMin);
+        saveNumber("randMax", randMax);
+        scheduleRandom(); // restart the countdown with the new range
+      });
+    }
 
     for (const input of document.querySelectorAll(".file-input")) {
       input.addEventListener("change", (e) => {

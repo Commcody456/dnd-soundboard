@@ -57,9 +57,20 @@
       <section class="panel" data-kind="sfx">
         <div class="panel-head">
           <h2>💥 Sound Effects</h2>
+          <button id="random-mode" title="Choose sound effects to play at random times">🎲 Random</button>
           <label class="button-like" title="Upload sound effects">⬆ Add
             <input class="file-input" data-kind="sfx" type="file" accept="audio/*" multiple hidden>
           </label>
+        </div>
+        <div id="random-bar" class="random-bar" hidden>
+          <p id="random-hint" class="hint">Click sound effects to add or remove them from the random rotation. Click 🎲 Random again when you're done.</p>
+          <div class="random-controls">
+            <label>Every <input id="rand-min" type="number" min="0.5" step="0.5"> to <input id="rand-max" type="number" min="0.5" step="0.5"> min</label>
+            <span id="random-status"></span>
+            <span class="spacer"></span>
+            <button id="random-pause" class="ghost">⏸ Pause</button>
+            <button id="random-clear" class="ghost">Clear</button>
+          </div>
         </div>
         <div class="panel-body" id="sfx-board"></div>
         <p class="hint empty" id="sfx-empty">No sound effects yet. Click <b>⬆ Add</b> or drop MP3s here.</p>
