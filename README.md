@@ -8,7 +8,7 @@ A simple web soundboard for tabletop sessions. You upload MP3s once, and they're
   - **🌙 Fade out**: slowly fades out everything in the Music panel over 10 seconds.
   - **Ambience** (optional type, set in Edit mode): layers on top of music, e.g. rain + campfire. Click to toggle it on and off.
 - **💥 Sound Effects panel**: one-shot sounds. Repeated clicks overlap, and they never loop.
-  - **🎲 Random**: turn it on, click the effects you want (owl hoots, distant thunder, creaking doors…), then turn it off again. One of them will play at a random moment every 2–5 minutes, never the same one twice in a row. You can change the range, and Pause or Clear the rotation, from the bar that appears. A countdown shows when the next one is due. The rotation resets when you reload the page.
+  - **🎲 Random**: turn it on, click the effects you want (owl hoots, distant thunder, creaking doors…), then turn it off again. One of them will play at a random moment every 2–5 minutes, never the same one twice in a row. You can change the range, and Pause or Clear the rotation, from the bar that appears. A countdown shows when the next one is due. Each random play uses a slightly different volume (60–100%) so repeats sound natural. The rotation is remembered in your browser, so a reload keeps it.
 - Each panel has its own **⬆ Add** button, and you can also drag MP3s onto a panel to upload.
 - In ✏️ Edit mode you can set a name, sub-section (Tavern, Combat…), color, hotkey and volume for each button.
 - **Master volume**, and **Stop all** (or press `Esc`) to stop everything quickly.

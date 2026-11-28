@@ -76,6 +76,7 @@
       .order("grp").order("sort_order").order("name");
     if (error) { status("Couldn't load sounds: " + error.message); return; }
     sounds = data;
+    restoreRandom();
     render();
   }
 
@@ -143,7 +144,7 @@
   // ---------- playback ----------
   const playingOf = (id) => [...instances].filter((i) => i.sound.id === id);
 
-  async function trigger(id) {
+  async function trigger(id, gain = 1) {
     const s = sounds.find((x) => x.id === id);
     if (!s) return;
 
@@ -164,13 +165,13 @@
       }
     }
 
-    startInstance(s, url, isSfx(s) ? 0 : s.category === "music" ? MUSIC_FADE_MS : AMBIENCE_FADE_MS);
+    startInstance(s, url, isSfx(s) ? 0 : s.category === "music" ? MUSIC_FADE_MS : AMBIENCE_FADE_MS, gain);
   }
 
-  function startInstance(s, url, fadeInMs) {
+  function startInstance(s, url, fadeInMs, gain = 1) {
     // audio.loop stays off: looping is done by crossfading into a fresh copy (see checkLoops)
     const audio = new Audio(url);
-    const inst = { sound: s, url, audio, fade: 1, stopping: false, longFade: false, handedOff: false, timer: null };
+    const inst = { sound: s, url, audio, gain, fade: 1, stopping: false, longFade: false, handedOff: false, timer: null };
     instances.add(inst);
     audio.addEventListener("ended", () => {
       // Safety net: if the crossfade was missed (e.g. very short track), restart straight away
@@ -198,7 +199,7 @@
   function loopNext(inst, ms) {
     inst.handedOff = true;
     stopInstance(inst, ms);                // old copy fades out as it reaches its end
-    startInstance(inst.sound, inst.url, ms); // new copy fades in from the beginning
+    startInstance(inst.sound, inst.url, ms, inst.gain); // new copy fades in from the beginning
   }
 
   function fadeTo(inst, target, ms, done) {
@@ -245,7 +246,29 @@
     if (randomPool.has(id)) randomPool.delete(id); else randomPool.add(id);
     if (!randomPool.size) nextRandomAt = null;
     else if (!nextRandomAt) scheduleRandom();
+    saveRandom();
     render();
+    updateRandomUi();
+  }
+
+  // The rotation is remembered in this browser (per user) so a reload doesn't lose it
+  const randomKey = () => `randomRotation:${user.id}`;
+  function saveRandom() {
+    try {
+      localStorage.setItem(randomKey(), JSON.stringify({ ids: [...randomPool], paused: randomPaused }));
+    } catch { /* ignore */ }
+  }
+  function restoreRandom() {
+    randomPool.clear();
+    randomPaused = false;
+    try {
+      const saved = JSON.parse(localStorage.getItem(randomKey()) || "null");
+      if (saved) {
+        for (const id of saved.ids || []) if (sounds.some((s) => s.id === id && isSfx(s))) randomPool.add(id);
+        randomPaused = !!saved.paused;
+      }
+    } catch { /* ignore */ }
+    scheduleRandom();
     updateRandomUi();
   }
 
@@ -258,10 +281,11 @@
 
   function checkRandom() {
     if (nextRandomAt && Date.now() >= nextRandomAt) {
-      const ids = [...randomPool].filter((id) => sounds.some((s) => s.id === id));
+      const ids = [...randomPool].filter((id) => sounds.some((s) => s.id === id && isSfx(s)));
       const choices = ids.length > 1 ? ids.filter((id) => id !== lastRandomId) : ids;
       const id = choices[Math.floor(Math.random() * choices.length)];
-      if (id) { lastRandomId = id; trigger(id); }
+      // slightly different volume each time so repeats feel less mechanical (60–100%)
+      if (id) { lastRandomId = id; trigger(id, 0.6 + Math.random() * 0.4); }
       scheduleRandom();
     }
     updateRandomUi();
@@ -302,7 +326,7 @@
   }
 
   function applyVolume(inst) {
-    const v = inst.sound.volume * masterVolume * inst.fade;
+    const v = inst.sound.volume * masterVolume * inst.fade * inst.gain;
     inst.audio.volume = Math.max(0, Math.min(1, v));
   }
 
@@ -435,6 +459,7 @@
     const { error } = await db.from("sounds").update(patch).eq("id", s.id);
     if (error) { alert("Save failed: " + error.message); return; }
     Object.assign(s, patch);
+    if (!isSfx(s) && randomPool.has(s.id)) toggleRandom(s.id); // only sound effects can be random
     for (const i of playingOf(s.id)) applyVolume(i);
     sounds.sort((a, b) => a.grp.localeCompare(b.grp) || a.sort_order - b.sort_order || a.name.localeCompare(b.name));
     $("#edit-dialog").close();
@@ -482,11 +507,13 @@
     $("#random-pause").addEventListener("click", () => {
       randomPaused = !randomPaused;
       scheduleRandom();
+      saveRandom();
       updateRandomUi();
     });
     $("#random-clear").addEventListener("click", () => {
       randomPool.clear();
       nextRandomAt = null;
+      saveRandom();
       render();
       updateRandomUi();
     });
