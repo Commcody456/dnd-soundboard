@@ -33,19 +33,38 @@
       <label class="master">🔊
         <input id="master-volume" type="range" min="0" max="1" step="0.01" value="1">
       </label>
-      <button id="stop-all" class="danger" title="Stop everything (Esc)">⏹ Stop all</button>
+      <button id="stop-all" class="danger" title="Stop everything now (Esc)">⏹ Stop all</button>
       <button id="toggle-edit" title="Edit buttons">✏️ Edit</button>
-      <label class="button-like" title="Upload MP3s">⬆ Upload
-        <input id="file-input" type="file" accept="audio/*" multiple hidden>
-      </label>
       <button id="sign-out" class="ghost">Sign out</button>
     </header>
 
     <div id="upload-status" class="status" hidden></div>
-    <p id="edit-hint" class="hint" hidden>Edit mode: click a button to change it. Drag &amp; drop MP3s anywhere to upload.</p>
+    <p id="edit-hint" class="hint" hidden>Edit mode: click a button to change it.</p>
 
-    <main id="board"></main>
-    <p id="empty" class="hint" hidden>No sounds yet. Click <b>⬆ Upload</b> or drag MP3 files onto the page.</p>
+    <main class="panels">
+      <section class="panel" data-kind="music">
+        <div class="panel-head">
+          <h2>🎵 Music</h2>
+          <button id="fade-music" title="Fade out all music over 10 seconds">🌙 Fade out</button>
+          <label class="button-like" title="Upload music">⬆ Add
+            <input class="file-input" data-kind="music" type="file" accept="audio/*" multiple hidden>
+          </label>
+        </div>
+        <div class="panel-body" id="music-board"></div>
+        <p class="hint empty" id="music-empty">No music yet. Click <b>⬆ Add</b> or drop MP3s here.</p>
+      </section>
+
+      <section class="panel" data-kind="sfx">
+        <div class="panel-head">
+          <h2>💥 Sound Effects</h2>
+          <label class="button-like" title="Upload sound effects">⬆ Add
+            <input class="file-input" data-kind="sfx" type="file" accept="audio/*" multiple hidden>
+          </label>
+        </div>
+        <div class="panel-body" id="sfx-board"></div>
+        <p class="hint empty" id="sfx-empty">No sound effects yet. Click <b>⬆ Add</b> or drop MP3s here.</p>
+      </section>
+    </main>
   </section>
 
   <!-- Edit dialog -->
@@ -57,12 +76,12 @@
       <datalist id="group-list"></datalist>
       <label>Type
         <select name="category">
-          <option value="music">🎵 Music (only one plays, crossfades)</option>
-          <option value="ambience">🌲 Ambience (layers, toggle on/off)</option>
-          <option value="sfx">💥 Sound effect (one-shot, overlaps)</option>
+          <option value="music">🎵 Music: one track at a time, crossfades</option>
+          <option value="ambience">🌲 Ambience: in Music panel, layers with other tracks</option>
+          <option value="sfx">💥 Sound effect: plays once, can overlap</option>
         </select>
       </label>
-      <label class="row"><input type="checkbox" name="loop"> Loop</label>
+      <label class="row" id="loop-row"><input type="checkbox" name="loop"> Loop</label>
       <label>Volume <input name="volume" type="range" min="0" max="1" step="0.01"></label>
       <label>Hotkey <input name="hotkey" maxlength="1" placeholder="single key, e.g. 1 or q"></label>
       <label>Color <input name="color" type="color"></label>

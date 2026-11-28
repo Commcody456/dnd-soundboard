@@ -3,13 +3,14 @@
 A simple web soundboard for tabletop sessions. You upload MP3s once, and they're stored in your own Supabase project, so they're available from any device you sign in on. It's plain HTML, CSS and JS, with no build step.
 
 ## Features
-- **Three sound types**
-  - 🎵 **Music**: only one track plays at a time. Starting another crossfades into it. Click a playing track to fade it out.
-  - 🌲 **Ambience**: stack as many as you like (rain + campfire + crowd). Click to toggle on and off.
-  - 💥 **Sound effect**: one-shot, and repeated clicks overlap. If you tick Loop, it becomes a toggle instead.
-- **Sections** (Tavern, Combat, Dungeon…), plus a color, hotkey, volume and loop setting per button
-- **Master volume**, and **Stop all** (or press `Esc`) to fade everything out
-- Upload with the button, or drag and drop files anywhere on the page. Tracks longer than 45 seconds default to looping music, and shorter ones to sound effects. You can change this in Edit mode.
+- **🎵 Music panel**
+  - **Music**: only one track plays at a time. Starting another crossfades into it, and clicking a playing track fades it out. Music loops by default.
+  - **🌙 Fade out**: slowly fades out everything in the Music panel over 10 seconds.
+  - **Ambience** (optional type, set in Edit mode): layers on top of music, e.g. rain + campfire. Click to toggle it on and off.
+- **💥 Sound Effects panel**: one-shot sounds. Repeated clicks overlap, and they never loop.
+- Each panel has its own **⬆ Add** button, and you can also drag MP3s onto a panel to upload.
+- In ✏️ Edit mode you can set a name, sub-section (Tavern, Combat…), color, hotkey and volume for each button.
+- **Master volume**, and **Stop all** (or press `Esc`) to stop everything quickly.
 
 ## Setup (about 10 minutes)
 

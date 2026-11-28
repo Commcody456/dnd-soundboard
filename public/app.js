@@ -3,10 +3,10 @@
   "use strict";
 
   const BUCKET = "sounds";
-  const MUSIC_FADE_MS = 1500;   // crossfade time between music tracks
+  const MUSIC_FADE_MS = 1500;     // crossfade time between music tracks
   const AMBIENCE_FADE_MS = 1000;
-  const STOP_FADE_MS = 800;
-  const LONG_TRACK_SECONDS = 45; // uploads longer than this default to looping music
+  const STOP_FADE_MS = 800;       // "Stop all" / Esc
+  const MUSIC_FADE_OUT_MS = 10000; // "🌙 Fade out" button
 
   const $ = (sel) => document.querySelector(sel);
   const cfg = window.SOUNDBOARD_CONFIG || {};
@@ -21,7 +21,10 @@
 
   const blobUrls = new Map();  // storage_path -> object URL (downloaded once per session)
   const pending = new Map();   // storage_path -> Promise<url>
-  const instances = new Set(); // currently playing {sound, audio, fade}
+  const instances = new Set(); // currently playing {sound, audio, fade, stopping, longFade}
+
+  const isSfx = (s) => s.category === "sfx";
+  const panelOf = (s) => (isSfx(s) ? "sfx" : "music"); // music + ambience live in the Music panel
 
   // ---------- startup ----------
   if (!cfg.SUPABASE_URL || cfg.SUPABASE_URL.includes("YOUR-PROJECT") || !cfg.SUPABASE_KEY || cfg.SUPABASE_KEY.startsWith("YOUR-")) {
@@ -66,33 +69,43 @@
   }
 
   function render() {
-    const board = $("#board");
-    board.innerHTML = "";
-    $("#empty").hidden = sounds.length > 0;
-
-    const groups = new Map();
-    for (const s of sounds) {
-      if (!groups.has(s.grp)) groups.set(s.grp, []);
-      groups.get(s.grp).push(s);
-    }
-    for (const [name, list] of groups) {
-      const section = document.createElement("section");
-      section.className = "group";
-      const h = document.createElement("h2");
-      h.textContent = name;
-      const grid = document.createElement("div");
-      grid.className = "grid";
-      for (const s of list) grid.appendChild(renderButton(s));
-      section.append(h, grid);
-      board.appendChild(section);
-    }
+    renderPanel("music", sounds.filter((s) => panelOf(s) === "music"));
+    renderPanel("sfx", sounds.filter((s) => panelOf(s) === "sfx"));
 
     const dl = $("#group-list");
     dl.innerHTML = "";
-    for (const g of groups.keys()) {
+    for (const g of new Set(sounds.map((s) => s.grp))) {
       const o = document.createElement("option");
       o.value = g;
       dl.appendChild(o);
+    }
+  }
+
+  function renderPanel(kind, list) {
+    const body = $(`#${kind}-board`);
+    body.innerHTML = "";
+    $(`#${kind}-empty`).hidden = list.length > 0;
+
+    const groups = new Map();
+    for (const s of list) {
+      if (!groups.has(s.grp)) groups.set(s.grp, []);
+      groups.get(s.grp).push(s);
+    }
+    // Only show sub-headings once you've actually organised things into sections
+    const showHeadings = groups.size > 1 || (groups.size === 1 && !groups.has("General"));
+    for (const [name, items] of groups) {
+      const section = document.createElement("section");
+      section.className = "group";
+      if (showHeadings) {
+        const h = document.createElement("h3");
+        h.textContent = name;
+        section.appendChild(h);
+      }
+      const grid = document.createElement("div");
+      grid.className = "grid";
+      for (const s of items) grid.appendChild(renderButton(s));
+      section.appendChild(grid);
+      body.appendChild(section);
     }
   }
 
@@ -102,7 +115,8 @@
     b.dataset.id = s.id;
     b.style.setProperty("--c", s.color);
     const icon = { music: "🎵", ambience: "🌲", sfx: "💥" }[s.category] || "";
-    b.innerHTML = `<span class="name"></span><span class="meta"><span>${icon}${s.loop ? " 🔁" : ""}</span><span class="key"></span></span>`;
+    const loopIcon = !isSfx(s) && s.loop ? " 🔁" : "";
+    b.innerHTML = `<span class="name"></span><span class="meta"><span>${icon}${loopIcon}</span><span class="key"></span></span>`;
     b.querySelector(".name").textContent = s.name;
     const key = b.querySelector(".key");
     if (s.hotkey) key.textContent = s.hotkey.toUpperCase(); else key.remove();
@@ -111,15 +125,15 @@
   }
 
   // ---------- playback ----------
-  const isToggle = (s) => s.category !== "sfx" || s.loop;
   const playingOf = (id) => [...instances].filter((i) => i.sound.id === id);
 
   async function trigger(id) {
     const s = sounds.find((x) => x.id === id);
     if (!s) return;
 
+    // Music/ambience buttons are on/off toggles; sound effects just fire (and can overlap)
     const current = playingOf(id).filter((i) => !i.stopping);
-    if (isToggle(s) && current.length) {
+    if (!isSfx(s) && current.length) {
       current.forEach((i) => stopInstance(i, s.category === "music" ? MUSIC_FADE_MS : AMBIENCE_FADE_MS));
       return;
     }
@@ -135,12 +149,12 @@
     }
 
     const audio = new Audio(url);
-    audio.loop = !!s.loop;
-    const inst = { sound: s, audio, fade: 1, stopping: false, timer: null };
+    audio.loop = !isSfx(s) && !!s.loop;
+    const inst = { sound: s, audio, fade: 1, stopping: false, longFade: false, timer: null };
     instances.add(inst);
     audio.addEventListener("ended", () => { if (!audio.loop) removeInstance(inst); });
 
-    if (s.category !== "sfx") {
+    if (!isSfx(s)) {
       inst.fade = 0;
       fadeTo(inst, 1, s.category === "music" ? MUSIC_FADE_MS : AMBIENCE_FADE_MS);
     }
@@ -178,6 +192,16 @@
     for (const i of [...instances]) stopInstance(i, ms);
   }
 
+  // Slow 10-second fade of everything in the Music panel (sound effects untouched)
+  function fadeOutMusic() {
+    for (const i of [...instances]) {
+      if (isSfx(i.sound) || (i.stopping && !i.longFade)) continue;
+      if (i.longFade) continue; // already on its way out
+      i.longFade = true;
+      stopInstance(i, MUSIC_FADE_OUT_MS);
+    }
+  }
+
   function applyVolume(inst) {
     const v = inst.sound.volume * masterVolume * inst.fade;
     inst.audio.volume = Math.max(0, Math.min(1, v));
@@ -187,8 +211,7 @@
     const path = s.storage_path;
     if (blobUrls.has(path)) return blobUrls.get(path);
     if (pending.has(path)) return pending.get(path);
-    const btn = document.querySelector(`.sound[data-id="${s.id}"]`);
-    btn && btn.classList.add("loading");
+    setLoading(s.id, true);
     const p = (async () => {
       const { data, error } = await db.storage.from(BUCKET).download(path);
       if (error) throw error;
@@ -198,31 +221,39 @@
     })();
     pending.set(path, p);
     try { return await p; }
-    finally {
-      pending.delete(path);
-      const b = document.querySelector(`.sound[data-id="${s.id}"]`);
-      b && b.classList.remove("loading");
-    }
+    finally { pending.delete(path); setLoading(s.id, false); }
   }
 
-  // progress bars + "playing" highlight
+  function setLoading(id, on) {
+    const b = document.querySelector(`.sound[data-id="${id}"]`);
+    b && b.classList.toggle("loading", on);
+  }
+
+  // progress bars, "playing" highlight, fade-out button state
   function tick() {
     const byId = new Map();
+    let musicFading = false;
     for (const i of instances) {
       const d = i.audio.duration;
       const p = d && isFinite(d) ? i.audio.currentTime / d : 0;
       byId.set(i.sound.id, Math.max(byId.get(i.sound.id) || 0, p));
+      if (i.longFade) musicFading = true;
     }
     for (const b of document.querySelectorAll(".sound")) {
       const has = byId.has(b.dataset.id);
       b.classList.toggle("playing", has);
       b.style.setProperty("--p", has ? byId.get(b.dataset.id) : 0);
     }
+    const fb = $("#fade-music");
+    if (fb.classList.contains("active") !== musicFading) {
+      fb.classList.toggle("active", musicFading);
+      fb.textContent = musicFading ? "🌙 Fading…" : "🌙 Fade out";
+    }
     requestAnimationFrame(tick);
   }
 
   // ---------- upload ----------
-  async function uploadFiles(files) {
+  async function uploadFiles(files, kind) {
     const list = [...files].filter((f) => f.type.startsWith("audio/") || /\.(mp3|ogg|wav|m4a|flac)$/i.test(f.name));
     if (!list.length) return;
     let n = 0;
@@ -238,13 +269,11 @@
         .upload(path, file, { contentType: file.type || "audio/mpeg" });
       if (upErr) { status(`Upload failed for ${file.name}: ${upErr.message}`); continue; }
 
-      const duration = await probeDuration(file);
-      const long = duration > LONG_TRACK_SECONDS;
       const row = {
         name: file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "Untitled",
-        grp: "New uploads",
-        category: long ? "music" : "sfx",
-        loop: long,
+        grp: "General",
+        category: kind,
+        loop: kind === "music", // music loops by default; untick in Edit if you want it to play once
         color: randomColor(),
         storage_path: path,
         sort_order: nextOrder++,
@@ -259,20 +288,7 @@
       sounds.push(data);
       render();
     }
-    status(`Uploaded ${list.length} file(s). Turn on ✏️ Edit to rename, set hotkeys, or change type.`, 6000);
-  }
-
-  function probeDuration(file) {
-    return new Promise((resolve) => {
-      const a = new Audio();
-      const url = URL.createObjectURL(file);
-      const done = (d) => { URL.revokeObjectURL(url); resolve(d); };
-      a.preload = "metadata";
-      a.onloadedmetadata = () => done(a.duration || 0);
-      a.onerror = () => done(0);
-      setTimeout(() => done(0), 5000);
-      a.src = url;
-    });
+    status(`Uploaded ${list.length} file(s). Turn on ✏️ Edit to rename, set hotkeys or sections.`, 6000);
   }
 
   // ---------- edit dialog ----------
@@ -289,7 +305,12 @@
     f.hotkey.value = s.hotkey || "";
     f.color.value = s.color;
     f.sort_order.value = s.sort_order;
+    syncLoopRow();
     $("#edit-dialog").showModal();
+  }
+
+  function syncLoopRow() {
+    $("#loop-row").hidden = $("#edit-form").category.value === "sfx";
   }
 
   async function saveEditor() {
@@ -301,11 +322,12 @@
       const clash = sounds.find((x) => x.id !== s.id && x.hotkey === hotkey);
       if (clash) { alert(`"${hotkey.toUpperCase()}" is already used by "${clash.name}".`); return; }
     }
+    const category = f.category.value;
     const patch = {
       name: f.name.value.trim() || s.name,
       grp: f.grp.value.trim() || "General",
-      category: f.category.value,
-      loop: f.loop.checked,
+      category,
+      loop: category !== "sfx" && f.loop.checked,
       volume: Number(f.volume.value),
       hotkey,
       color: f.color.value,
@@ -314,7 +336,7 @@
     const { error } = await db.from("sounds").update(patch).eq("id", s.id);
     if (error) { alert("Save failed: " + error.message); return; }
     Object.assign(s, patch);
-    for (const i of playingOf(s.id)) { i.audio.loop = s.loop; applyVolume(i); }
+    for (const i of playingOf(s.id)) { i.audio.loop = !isSfx(s) && s.loop; applyVolume(i); }
     sounds.sort((a, b) => a.grp.localeCompare(b.grp) || a.sort_order - b.sort_order || a.name.localeCompare(b.name));
     $("#edit-dialog").close();
     render();
@@ -346,6 +368,7 @@
 
     $("#sign-out").addEventListener("click", () => db.auth.signOut());
     $("#stop-all").addEventListener("click", () => stopAll());
+    $("#fade-music").addEventListener("click", fadeOutMusic);
 
     $("#master-volume").addEventListener("input", (e) => {
       masterVolume = Number(e.target.value);
@@ -360,30 +383,38 @@
       $("#edit-hint").hidden = !editing;
     });
 
-    $("#file-input").addEventListener("change", (e) => {
-      uploadFiles(e.target.files);
-      e.target.value = "";
-    });
+    for (const input of document.querySelectorAll(".file-input")) {
+      input.addEventListener("change", (e) => {
+        uploadFiles(e.target.files, e.target.dataset.kind);
+        e.target.value = "";
+      });
+    }
 
     $("#edit-form").addEventListener("submit", (e) => { e.preventDefault(); saveEditor(); });
+    $("#edit-form").category.addEventListener("change", syncLoopRow);
     $("#cancel-edit").addEventListener("click", () => $("#edit-dialog").close());
     $("#delete-sound").addEventListener("click", deleteEditing);
 
-    // drag & drop upload
-    window.addEventListener("dragover", (e) => {
-      if (!user || !e.dataTransfer || ![...e.dataTransfer.types].includes("Files")) return;
-      e.preventDefault();
-      document.body.classList.add("dragging");
-    });
-    window.addEventListener("dragleave", (e) => {
-      if (!e.relatedTarget) document.body.classList.remove("dragging");
-    });
-    window.addEventListener("drop", (e) => {
-      document.body.classList.remove("dragging");
-      if (!user || !e.dataTransfer || !e.dataTransfer.files.length) return;
-      e.preventDefault();
-      uploadFiles(e.dataTransfer.files);
-    });
+    // drag & drop onto a panel uploads into that panel
+    for (const panel of document.querySelectorAll(".panel")) {
+      panel.addEventListener("dragover", (e) => {
+        if (!user || !e.dataTransfer || ![...e.dataTransfer.types].includes("Files")) return;
+        e.preventDefault();
+        panel.classList.add("drop-target");
+      });
+      panel.addEventListener("dragleave", (e) => {
+        if (!panel.contains(e.relatedTarget)) panel.classList.remove("drop-target");
+      });
+      panel.addEventListener("drop", (e) => {
+        panel.classList.remove("drop-target");
+        if (!user || !e.dataTransfer || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        uploadFiles(e.dataTransfer.files, panel.dataset.kind);
+      });
+    }
+    // don't let a drop outside the panels open the file in the browser tab
+    window.addEventListener("dragover", (e) => e.preventDefault());
+    window.addEventListener("drop", (e) => e.preventDefault());
 
     // hotkeys
     document.addEventListener("keydown", (e) => {
