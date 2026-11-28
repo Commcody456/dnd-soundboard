@@ -22,23 +22,17 @@ A simple web soundboard for tabletop sessions. You upload MP3s once, and they're
 2. Go to **Authentication → Sign In / Providers** and turn **off** "Allow new users to sign up". This means only accounts you create can log in. The app has no sign-up form, but this closes the API route as well.
 
 ### 3. Configure the app
-Open **Project Settings → API Keys** (or the **Connect** button). Copy the **Project URL** and the **publishable** key (or the legacy `anon` key) into `config.js`.
-The publishable key is safe to expose, because your data is protected by your login and by the security rules in `setup.sql`. Never put the `service_role` or secret key in here.
+Open **Project Settings → API Keys** (or the **Connect** button). Copy the **Project URL** and the **publishable** key into `public/config.js`.
+The publishable key is safe to expose, because your data is protected by your login and by the security rules in `setup.sql`. Never put the secret or `service_role` key in here.
 
-### 4. Host it on your subdomain
-Any static host works. Two easy options:
+### 4. Host it on your subdomain (Cloudflare Workers)
+1. Cloudflare dashboard → **Workers & Pages → Create → Import a repository**, then pick this repo.
+2. Keep the defaults (build command empty, deploy command `npx wrangler deploy`) and click **Deploy**. `wrangler.jsonc` tells Cloudflare to serve the `public/` folder.
+3. In the Worker, go to **Settings → Domains & Routes → Add → Custom domain** and enter e.g. `sounds.yourdomain.com`. Cloudflare creates the DNS record for you.
 
-**Cloudflare Pages** (good if your domain's DNS is already on Cloudflare)
-1. Push this folder to its own GitHub repo.
-2. Cloudflare dashboard → **Workers & Pages → Create → Pages → Connect to Git**, and pick the repo. Leave the build command empty and set the output directory to `/`.
-3. In the project, go to **Custom domains → Set up a domain** and enter e.g. `sounds.yourdomain.com`.
+Every push to `main` redeploys automatically.
 
-**GitHub Pages**
-1. Push this folder to its own GitHub repo. In the repo, go to **Settings → Pages → Deploy from branch** (`main`, `/ root`).
-2. Under **Custom domain**, enter `sounds.yourdomain.com`.
-3. At your DNS provider, add a `CNAME` record: `sounds` → `<your-github-username>.github.io`.
-
-To try it locally first, run `python3 -m http.server 8000` in this folder and open http://localhost:8000.
+To try it locally first, run `python3 -m http.server 8000` inside `public/` and open http://localhost:8000.
 
 ## Good to know
 - **Free plan limits:** 1 GB of file storage, 50 MB per file, and 5 GB of downloads per month. Each sound is downloaded once per browser session, then played from memory, so replays don't count. 128 kbps MP3s are about 1 MB per minute.
