@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>D&amp;D Soundboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Login -->
+  <section id="login-view" class="center" hidden>
+    <form id="login-form" class="card">
+      <h1>🎲 Soundboard</h1>
+      <input id="login-email" type="email" placeholder="Email" autocomplete="email" required>
+      <input id="login-password" type="password" placeholder="Password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+      <p id="login-error" class="error"></p>
+    </form>
+  </section>
+
+  <!-- Config missing -->
+  <section id="config-view" class="center" hidden>
+    <div class="card">
+      <h1>Setup needed</h1>
+      <p>Open <code>config.js</code> and fill in your Supabase URL and key.</p>
+    </div>
+  </section>
+
+  <!-- Main board -->
+  <section id="board-view" hidden>
+    <header class="toolbar">
+      <h1>🎲 Soundboard</h1>
+      <label class="master">🔊
+        <input id="master-volume" type="range" min="0" max="1" step="0.01" value="1">
+      </label>
+      <button id="stop-all" class="danger" title="Stop everything (Esc)">⏹ Stop all</button>
+      <button id="toggle-edit" title="Edit buttons">✏️ Edit</button>
+      <label class="button-like" title="Upload MP3s">⬆ Upload
+        <input id="file-input" type="file" accept="audio/*" multiple hidden>
+      </label>
+      <button id="sign-out" class="ghost">Sign out</button>
+    </header>
+
+    <div id="upload-status" class="status" hidden></div>
+    <p id="edit-hint" class="hint" hidden>Edit mode: click a button to change it. Drag &amp; drop MP3s anywhere to upload.</p>
+
+    <main id="board"></main>
+    <p id="empty" class="hint" hidden>No sounds yet. Click <b>⬆ Upload</b> or drag MP3 files onto the page.</p>
+  </section>
+
+  <!-- Edit dialog -->
+  <dialog id="edit-dialog">
+    <form id="edit-form" method="dialog">
+      <h2>Edit sound</h2>
+      <label>Name <input name="name" required></label>
+      <label>Section <input name="grp" list="group-list" placeholder="e.g. Tavern, Combat"></label>
+      <datalist id="group-list"></datalist>
+      <label>Type
+        <select name="category">
+          <option value="music">🎵 Music (only one plays, crossfades)</option>
+          <option value="ambience">🌲 Ambience (layers, toggle on/off)</option>
+          <option value="sfx">💥 Sound effect (one-shot, overlaps)</option>
+        </select>
+      </label>
+      <label class="row"><input type="checkbox" name="loop"> Loop</label>
+      <label>Volume <input name="volume" type="range" min="0" max="1" step="0.01"></label>
+      <label>Hotkey <input name="hotkey" maxlength="1" placeholder="single key, e.g. 1 or q"></label>
+      <label>Color <input name="color" type="color"></label>
+      <label>Order <input name="sort_order" type="number" step="1"></label>
+      <div class="dialog-actions">
+        <button type="button" id="delete-sound" class="danger">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" id="cancel-edit" class="ghost">Cancel</button>
+        <button type="submit" id="save-sound">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
